@@ -6,6 +6,15 @@ from panda.python.usb import PandaUsbHandle
 
 
 class TestDos(unittest.TestCase):
+  def test_usb_probe_only_reads(self):
+    handle = Mock()
+    handle.controlRead.return_value = bytes(8)
+    with patch.object(Panda, "usb_connect", return_value=(None, handle, "serial", False)), patch.object(Panda, "spi_connect") as spi:
+      with Panda("serial", usb_only=True, disable_checks=False, configure_can=False) as panda:
+        assert panda.get_usb_serial() == "serial"
+      handle.controlWrite.assert_not_called()
+      spi.assert_not_called()
+
   def test_mcu_selection(self):
     p = Panda.__new__(Panda)
     for hw, mcu in [(Panda.HW_TYPE_DOS, McuType.F4), (Panda.HW_TYPE_TRES, McuType.H7), (Panda.HW_TYPE_CUATRO, McuType.H7)]:

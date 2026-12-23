@@ -164,7 +164,8 @@ class Panda:
   HARNESS_STATUS_FLIPPED = 2
 
   def __init__(self, serial: str | None = None, claim: bool = True, disable_checks: bool = True, can_speed_kbps: int = 500, cli: bool = True,
-               usb_only: bool = False):
+               usb_only: bool = False, configure_can: bool = True):
+    self._configure_can = configure_can
     self._usb_only = usb_only
     self._disable_checks = disable_checks
 
@@ -241,6 +242,11 @@ class Panda:
     if self._disable_checks:
       self.set_heartbeat_disabled()
       self.set_power_save(0)
+
+    # The on-device launcher must identify the internal USB board and verify
+    # its firmware before the native daemon takes ownership of CAN.
+    if not self._configure_can:
+      return
 
     # reset comms
     self.can_reset_communications()
