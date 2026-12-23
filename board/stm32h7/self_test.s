@@ -1,5 +1,9 @@
   .syntax unified
+#ifdef STM32F4
+  .cpu cortex-m4
+#else
   .cpu cortex-m7
+#endif
   .thumb
 
 /* keep in sync with board/drivers/self_test.h */
@@ -182,7 +186,11 @@ cpu_test:
   .ltorg
   .size cpu_test, .-cpu_test
 
+#ifdef STM32F4
+  .fpu fpv4-sp-d16
+#else
   .fpu fpv5-d16
+#endif
   .section .text.fpu_test
   .global fpu_test
   .type fpu_test, %function
@@ -267,6 +275,7 @@ fpu_test:
    the first element writes 64 bits, which also sets up the ECC of AXI SRAM and ITCM (64-bit ECC words, RM0468 3.2)
    leaves the RAM zeroed and SELF_TEST_PASS in self_test_cookie if every word passed */
 ram_test_startup:
+#ifdef STM32H7
   /* SRAM1/2 clocks are off after reset (RM0468 RCC_AHB2ENR), read back before the first access (RM0468 8.5.10) */
   ldr r0, =0x580244DC
   ldr r1, [r0]
@@ -275,7 +284,7 @@ ram_test_startup:
   ldr r1, [r0]
   dsb
 
-  /* the reset cookies are in SRAM4 */
+#endif
   ldr r0, =enter_bootloader_mode
   ldr r10, [r0]
   ldr r0, =fault_cookie
@@ -371,7 +380,9 @@ ram_test_startup:
 ram_test_regions:
   .word dtcmram_start, dtcmram_end
   .word axisram_start, axisram_end
+#ifdef STM32H7
   .word itcmram_start, itcmram_end
   .word sram12_start, sram12_end
   .word sram4_start, sram4_end
+#endif
   .word 0, 0

@@ -2,7 +2,7 @@
 #define BOARD_FLASHER_H
 
 // from the linker script
-#define APP_START_ADDRESS 0x8020000U
+extern void *app_start[];
 
 // flasher state variables
 uint32_t *prog_ptr = NULL;
@@ -34,7 +34,7 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       }
       led_set(LED_GREEN, 1);
       unlocked = true;
-      prog_ptr = (uint32_t *)APP_START_ADDRESS;
+      prog_ptr = (uint32_t *)app_start;
       break;
     // **** 0xb2: erase sector
     case 0xb2:

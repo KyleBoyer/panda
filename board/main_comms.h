@@ -52,10 +52,14 @@ static int get_health_pkt(void *dat) {
   health->sbu1_voltage_mV = harness.sbu1_voltage_mV;
   health->sbu2_voltage_mV = harness.sbu2_voltage_mV;
 
+#ifdef STM32H7
   health->sound_output_level_pkt = sound_output_level;
-
   float temperature_encoded = (CLAMP(dts_get_temperature(), -40.0f, 214.5f) + 40.0f) + 0.5f;
   health->temperature_pkt = (uint8_t)temperature_encoded;
+#else
+  health->sound_output_level_pkt = 0U;
+  health->temperature_pkt = 0U;
+#endif
 
   health->controls_allowed_sp_pkt = (uint8_t)(((safety.controls_allowed || safety.controls_allowed_lateral) ? 1U : 0U) | (safety.controls_allowed ? 2U : 0U));
 
@@ -105,7 +109,7 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       resp_len = 2;
       break;
     // **** 0xb5: request deep sleep, wakes on CAN or SBU
-    #ifdef ALLOW_DEBUG
+    #if defined(ALLOW_DEBUG) && defined(STM32H7)
     case 0xb5:
       set_safety_mode(SAFETY_SILENT, 0U);
       set_power_save_state(true);
@@ -330,7 +334,9 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
         NVIC_SetPendingIRQ(TICK_TIMER_IRQ);
       } else if (req->param1 == 3U) {
         // halves the counts per LSI capture
+#ifdef STM32H7
         register_set(&(TIM16->PSC), 1U, 0xFFFFU);
+#endif
       } else if (req->param1 == 4U) {
         // an unused IRQ, outside nvic_enable
         NVIC_EnableIRQ(WWDG_IRQn);
@@ -356,16 +362,24 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       } else if (req->param1 == 1U) {
         register_set(&(INTERRUPT_TIMER->PSC), (INTERRUPT_TIMER->PSC * 23U) / 20U, 0xFFFFU);
       } else if (req->param1 == 2U) {
+#ifdef STM32H7
         ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
+#endif
       } else if (req->param1 == 3U) {
         register_set(&(TICK_TIMER->PSC), (TICK_TIMER->PSC * 23U) / 20U, 0xFFFFU);
       } else if (req->param1 == 4U) {
         // raw writes, outside the register map
+#ifdef STM32H7
         FDCAN1->IE ^= FDCAN_IE_TCFE;
+#endif
       } else if (req->param1 == 5U) {
+#ifdef STM32H7
         RCC->APB1LENR |= RCC_APB1LENR_TIM13EN;
+#endif
       } else if (req->param1 == 6U) {
+#ifdef STM32H7
         harness_adc2_offset_mV = 500U;
+#endif
       } else if (req->param1 == 7U) {
         // a third MPU region, on unused FMC space
         MPU->RNR = MPU_REGION_STACK_GUARD + 1U;

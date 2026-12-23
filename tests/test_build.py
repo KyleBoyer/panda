@@ -29,7 +29,8 @@ class TestBuild(unittest.TestCase):
         os.makedirs(os.path.dirname(f"{d}/{f}"), exist_ok=True)
         shutil.copy2(f"{ROOT}/{f}", f"{d}/{f}")
       release_env = {"RELEASE": "1", "CERT": f"{d}/board/crypto/certs/debug"} if release else {}
-      subprocess.check_call(["scons", "-u", "board/obj/panda_h7.bin.signed", "board/obj/bootstub.panda_h7.bin"], cwd=d, env=env | release_env,
+      subprocess.check_call(["scons", "-u", "board/obj/panda_h7.bin.signed", "board/obj/bootstub.panda_h7.bin",
+                             "board/obj/panda.bin.signed", "board/obj/bootstub.panda.bin"], cwd=d, env=env | release_env,
                             stdout=subprocess.DEVNULL)
 
   @classmethod
@@ -44,6 +45,22 @@ class TestBuild(unittest.TestCase):
   def _has_symbol(self, release, elf, name):
     # the pip toolchain has no nm, symbol names are null terminated in the ELF string table
     return f"\0{name}\0".encode() in self._read(release, f"panda_h7/{elf}")
+
+  def test_dos_layout(self):
+    for release in (False, True):
+      boot = self._read(release, "bootstub.panda.bin")
+      app = self._read(release, "panda.bin.signed")
+      assert len(boot) <= 0x4000
+      assert word(0x08004000) in boot
+      assert len(app) < 0x30000
+      length, reset = struct.unpack_from("<II", app)
+      assert length + 128 == len(app)
+      assert reset & 1 and 0x08004000 < reset < 0x08004000 + length
+      elf = self._read(release, "panda/main.elf")
+      for sym in ("ram_test_startup", "cpu_test", "fpu_test", "safety_a", "safety_b", "mpu_init", "safety_tx_hook"):
+        assert f"\0{sym}\0".encode() in elf, sym
+      assert (b"\0self_test_inject\0" in elf) != release
+      assert not any(word(k) in app for k in FLASH_KEYS)
 
   def test_release_has_no_debug_features(self):
     # each is only compiled with ALLOW_DEBUG, the debug build checks the name still exists
