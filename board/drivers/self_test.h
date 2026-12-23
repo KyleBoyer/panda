@@ -43,11 +43,13 @@ typedef struct {
 } ram_region;
 
 // RM0468 Table 11, every RAM in use, not the ETM and backup RAMs
+#ifdef STM32H7
 static RAMECC_MonitorTypeDef *const ecc_monitors[] = {
   RAMECC1_Monitor1, RAMECC1_Monitor2, RAMECC1_Monitor3, RAMECC1_Monitor4, RAMECC1_Monitor6,
   RAMECC2_Monitor1, RAMECC2_Monitor2, RAMECC2_Monitor3, RAMECC3_Monitor1,
 };
 #define ECC_MONITOR_CNT (sizeof(ecc_monitors) / sizeof(ecc_monitors[0]))
+#endif
 
 #ifdef ALLOW_DEBUG
 #define SELF_TEST_CPU 0U
@@ -178,8 +180,13 @@ static bool ram_test_next(uint32_t *failed) {
   // SRAM1/2 and SRAM4 hold the DMA buffers, which DMA can write mid test, and the test's own backup, they're covered at boot, by ECC and the scrub
   static const ram_region ram_regions[] = {
     {(uint32_t)&dtcmram_start, (uint32_t)&dtcmram_end},
+#ifdef STM32F4
+    // The last 256 bytes hold ram_test_backup itself.
+    {(uint32_t)&axisram_start, (uint32_t)&axisram_end - (RAM_TEST_BLOCK_WORDS * 4U)},
+#else
     {(uint32_t)&axisram_start, (uint32_t)&axisram_end},
     {(uint32_t)&itcmram_start, (uint32_t)&itcmram_end},
+#endif
   };
   static uint8_t region = 0U;
   static uint32_t block = 0U;
@@ -197,6 +204,7 @@ static bool ram_test_next(uint32_t *failed) {
   return ok;
 }
 
+#ifdef STM32H7
 // UM2331 RAM_SM_7, a read reveals an ECC error in RAM that isn't march tested at runtime
 static void ram_scrub_next(void) {
   static const ram_region scrub_regions[] = {
@@ -219,6 +227,7 @@ static void ram_scrub_next(void) {
     addr = 0U;
   }
 }
+#endif
 
 // board/crypto/sign.py: length, image, crc32 of everything before it, version tag and version, signature
 static uint32_t flash_crc_len(void) {
@@ -253,6 +262,7 @@ static bool flash_test_next(uint32_t *crc_out) {
   return ok;
 }
 
+#ifdef STM32H7
 #define DMA_TEST_WORDS 8U
 static const uint32_t dma_test_pattern[DMA_TEST_WORDS] = {
   0x5AA5F00FU, 0xA55A0FF0U, 0x12345678U, 0x9ABCDEF0U, 0x0F1E2D3CU, 0x4B5A6978U, 0x87968574U, 0xC3D2E1F0U,
@@ -300,6 +310,7 @@ static uint32_t dma_test_next(void) {
   dma_test_start();
   return err;
 }
+#endif
 
 // ram_addr is the failing block, 0 at boot, flash_crc the computed CRC
 static void self_test_check(bool cpu_ok, bool ram_ok, uint32_t ram_addr, bool flash_ok, uint32_t flash_crc) {
@@ -319,6 +330,7 @@ static void self_test_check(bool cpu_ok, bool ram_ok, uint32_t ram_addr, bool fl
   if (!flash) {
     fault_occurred_value(FAULT_SELF_TEST_FLASH, flash_crc);
   }
+#ifdef STM32H7
   uint32_t flash_sr = FLASH->SR1;
   uint32_t ecc_sr = 0U;
   // the monitor index in the top 4 bits and the failing word within that RAM
@@ -345,16 +357,19 @@ static void self_test_check(bool cpu_ok, bool ram_ok, uint32_t ram_addr, bool fl
   if ((ecc_sr & (RAMECC_SR_DEDF | RAMECC_SR_DEBWDF)) != 0U) {
     fault_occurred_value(FAULT_ECC, ecc_far);
   }
+#endif
 }
 
 void self_test_init(void) {
   crc32_init();
 
+#ifdef STM32H7
   // the boot RAM test wrote every word, so no RAM holds an unset ECC code anymore
   for (uint8_t i = 0U; i < ECC_MONITOR_CNT; i++) {
     ecc_monitors[i]->SR = 0U;
     register_set(&(ecc_monitors[i]->CR), RAMECC_CR_ECCELEN, 0x3CU);
   }
+#endif
 
   bool ram_ok = (self_test_cookie == SELF_TEST_PASS);
   self_test_cookie = 0U;
@@ -362,7 +377,9 @@ void self_test_init(void) {
   uint32_t crc = crc32((const uint8_t *)app_start, len);
   bool flash_ok = (len != 0U) && (crc == flash_crc_stored());
   self_test_check((cpu_test() == SELF_TEST_PASS) && (fpu_test() == SELF_TEST_PASS), ram_ok, 0U, flash_ok, crc);
+#ifdef STM32H7
   dma_test_init();
+#endif
 }
 
 // called at 8Hz
@@ -370,14 +387,18 @@ void self_test_tick(void) {
   bool cpu_ok = (cpu_test() == SELF_TEST_PASS) && (fpu_test() == SELF_TEST_PASS);
   uint32_t ram_addr = 0U;
   bool ram_ok = ram_test_next(&ram_addr);
+#ifdef STM32H7
   ram_scrub_next();
+#endif
   uint32_t crc = 0U;
   bool flash_ok = flash_test_next(&crc);
   self_test_check(cpu_ok, ram_ok, ram_addr, flash_ok, crc);
+#ifdef STM32H7
   uint32_t dma_err = dma_test_next();
   if (dma_err != 0U) {
     fault_occurred_value(FAULT_DMA, dma_err);
   }
+#endif
 }
 
 #endif  // BOARD_DRIVERS_SELF_TEST_H

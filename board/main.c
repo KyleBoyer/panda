@@ -16,7 +16,11 @@
 
 #include "board/drivers/can_common.h"
 
+#ifdef STM32F4
+#include "board/drivers/bxcan.h"
+#else
 #include "board/drivers/fdcan.h"
+#endif
 
 #include "board/sys/power_saving.h"
 
@@ -237,7 +241,9 @@ static void tick_handler(void) {
 
       // check registers
       check_registers();
+#ifdef STM32H7
       clock_check();
+#endif
       interrupt_timer_check();
       nvic_check();
       check_option_bytes();
@@ -284,14 +290,18 @@ int main(void) {
   // init early devices
   clock_init();
   peripherals_init();
+#ifdef STM32H7
   clock_check_init();
+#endif
   detect_board_type();
   led_init();
   // red+green leds enabled until succesful USB/SPI init, as a debug indicator
   led_set(LED_RED, true);
   led_set(LED_GREEN, true);
   adc_init(ADC1);
+#ifdef STM32H7
   dts_init();
+#endif
 
   // print hello
   print("\n\n\n************************ MAIN START ************************\n");
@@ -355,22 +365,29 @@ int main(void) {
   }
   fault_cookie = 0U;
   // cleared so the next boot shows only its own reset
+#ifdef STM32H7
   print("RSR 0x"); puth(RCC->RSR); print("\n");
   RCC->RSR |= RCC_RSR_RMVF;
+#else
+  print("CSR 0x"); puth(RCC->CSR); print("\n");
+  RCC->CSR |= RCC_CSR_RMVF;
+#endif
 
   print("**** INTERRUPTS ON ****\n");
   enable_interrupts();
 
   // LED should keep on blinking all the time
   while (true) {
-    #ifdef ALLOW_DEBUG
+    #if defined(ALLOW_DEBUG) && defined(STM32H7)
     if (stop_mode_requested) {
       enter_stop_mode();
     }
     #endif
     if (!power_save_enabled) {
       // ADC_SM_3, takes milliseconds so not in an interrupt
+#ifdef STM32H7
       adc_check(current_board->avdd_mV);
+#endif
 
       // useful for debugging, fade breaks = panda is overloaded
       for (uint32_t fade = 0U; fade < MAX_LED_FADE; fade += 1U) {
@@ -387,11 +404,13 @@ int main(void) {
         delay((MAX_LED_FADE - fade) >> 4);
       }
     } else {
+#ifdef STM32H7
       if ((hw_type == HW_TYPE_CUATRO) && !current_board->read_som_gpio()) {
         assert_fatal(safety_setup.current_safety_mode == SAFETY_SILENT, "Error: Entering low power mode while not in SAFETY_SILENT. Hanging\n");
         enter_stop_mode(); // deep sleep, wakes on CAN or SBU activity
         assert_fatal(false, "Error: enter_stop_mode returned after system reset. Hanging\n");
       }
+#endif
       // cppcheck-suppress misra-c2012-17.3 ; CMSIS __WFI macro expands to inline asm
       __WFI();
       SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
